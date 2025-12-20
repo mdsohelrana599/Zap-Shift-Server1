@@ -72,10 +72,42 @@ async function run() {
     const paymentCollection = db.collection("payments");
     const ridersCollection = db.collection("riders");
 
+    // middle more with database acces
+    const verifyAdmin = async (req, res, next) => {
+      const email = req.decoded_email;
+      const query = { email };
+      const user = await userCollection.findOne(query);
+
+      if (!user || user.role !== "admin") {
+        return res.status(403).send({ message: "forbidden acces" });
+      }
+
+      next();
+    };
+
     //users related Api
 
     app.get("/users", veryfyFBToken, async (req, res) => {
-      const cursor = userCollection.find();
+      const searchText = req.query.searchText;
+
+      const query = {};
+      if (searchText) {
+        // query.displayName = { $regex: searchText, $options: "i" };
+
+        query.$or = [
+          {
+            displayName: { $regex: searchText, $options: "i" },
+          },
+          {
+            email: { $regex: searchText, $options: "i" },
+          },
+        ];
+      }
+
+      const cursor = userCollection
+        .find(query)
+        .sort({ createdAt: -1 })
+        .limit(5);
       const result = await cursor.toArray();
       res.send(result);
     });
@@ -97,23 +129,28 @@ async function run() {
 
     app.get("/users/:email/role", async (req, res) => {
       const email = req.params.email;
-      const query = {email}
+      const query = { email };
       const user = await userCollection.findOne(query);
-      res.send({role: user?.role || 'user'})
-    })
-
-    app.patch("/users/:id", async (req, res) => {
-      const id = req.params.id;
-      const roleinfo = req.body;
-      const query = { _id: new ObjectId(id) };
-      const updataDoc = {
-        $set: {
-          role: roleinfo.role,
-        },
-      };
-      const result = await userCollection.updateOne(query, updataDoc);
-      res.send(result);
+      res.send({ role: user?.role || "user" });
     });
+
+    app.patch(
+      "/users/:id/role",
+      veryfyFBToken,
+      verifyAdmin,
+      async (req, res) => {
+        const id = req.params.id;
+        const roleinfo = req.body;
+        const query = { _id: new ObjectId(id) };
+        const updataDoc = {
+          $set: {
+            role: roleinfo.role,
+          },
+        };
+        const result = await userCollection.updateOne(query, updataDoc);
+        res.send(result);
+      }
+    );
 
     //parcel Api
     app.get("/parcels", async (req, res) => {
@@ -317,7 +354,7 @@ async function run() {
       res.send(result);
     });
 
-    app.patch("/riders/:id", veryfyFBToken, async (req, res) => {
+    app.patch("/riders/:id", veryfyFBToken, verifyAdmin, async (req, res) => {
       const status = req.query.status;
       const id = req.params.id;
       const query = { _id: new ObjectId(id) };
