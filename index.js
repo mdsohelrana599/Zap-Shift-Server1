@@ -13,6 +13,7 @@ const crypto = require("crypto");
 const admin = require("firebase-admin");
 
 const serviceAccount = require("./zap-shift-firebase-admin.json");
+const { Query } = require("firebase-admin/firestore");
 
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
@@ -72,6 +73,13 @@ async function run() {
     const ridersCollection = db.collection("riders");
 
     //users related Api
+
+    app.get("/users", veryfyFBToken, async (req, res) => {
+      const cursor = userCollection.find();
+      const result = await cursor.toArray();
+      res.send(result);
+    });
+
     app.post("/users", async (req, res) => {
       const user = req.body;
       user.role = "user";
@@ -84,6 +92,26 @@ async function run() {
       }
 
       const result = await userCollection.insertOne(user);
+      res.send(result);
+    });
+
+    app.get("/users/:email/role", async (req, res) => {
+      const email = req.params.email;
+      const query = {email}
+      const user = await userCollection.findOne(query);
+      res.send({role: user?.role || 'user'})
+    })
+
+    app.patch("/users/:id", async (req, res) => {
+      const id = req.params.id;
+      const roleinfo = req.body;
+      const query = { _id: new ObjectId(id) };
+      const updataDoc = {
+        $set: {
+          role: roleinfo.role,
+        },
+      };
+      const result = await userCollection.updateOne(query, updataDoc);
       res.send(result);
     });
 
@@ -269,12 +297,57 @@ async function run() {
     });
 
     // riders related Api
+
+    app.get("/riders", async (req, res) => {
+      const query = {};
+      if (req.query.status) {
+        query.status = req.query.status;
+      }
+      const cursor = ridersCollection.find(query);
+      const result = await cursor.toArray();
+      res.send(result);
+    });
+
     app.post("/riders", async (req, res) => {
       const rider = req.body;
       rider.status = "pending";
       rider.createdAt = new Date();
 
       const result = await ridersCollection.insertOne(rider);
+      res.send(result);
+    });
+
+    app.patch("/riders/:id", veryfyFBToken, async (req, res) => {
+      const status = req.query.status;
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const updataDoc = {
+        $set: {
+          status: status,
+        },
+      };
+      const result = await ridersCollection.updateOne(query, updataDoc);
+      if (status === "approved") {
+        const email = req.body.email;
+        const userQuery = { email };
+        const updateuser = {
+          $set: {
+            role: "rider",
+          },
+        };
+        const userResult = await userCollection.updateOne(
+          userQuery,
+          updateuser
+        );
+      }
+      res.send(result);
+    });
+
+    app.delete("/riders/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+
+      const result = await ridersCollection.deleteOne(query);
       res.send(result);
     });
 
